@@ -9,74 +9,148 @@ declare branches=(
     "mainline"
 )
 
+# Current nginx versions
+# Remember to update pkgosschecksum when changing this.
 declare -A nginx=(
-    [mainline]='1.19.10'
-    [stable]='1.20.0'
+    [mainline]='1.31.11'
+    [stable]='1.30.9'
 )
 
-defaultnjs='0.5.3'
+# Current njs versions
 declare -A njs=(
-#    [stable]='0.4.4'
+    [mainline]='1.0.2'
+    [stable]='1.0.2'
 )
 
-defaultpkg='1'
+# Current njs patchlevel version
+# Remember to update pkgosschecksum when changing this.
+declare -A njspkg=(
+    [mainline]='1'
+    [stable]='1'
+)
+
+# Current otel versions
+declare -A otel=(
+    [mainline]='0.1.2'
+    [stable]='0.1.2'
+)
+
+# Current acme versions
+declare -A acme=(
+    [mainline]='0.4.2'
+    [stable]='0.4.2'
+)
+
+# Current nginx package patchlevel version
+# Remember to update pkgosschecksum when changing this.
 declare -A pkg=(
-#    [stable]=2
+    [mainline]=1
+    [stable]=1
 )
 
-defaultdebian='buster'
+# Current built-in dynamic modules package patchlevel version
+# Remember to update pkgosschecksum when changing this
+declare -A dynpkg=(
+    [mainline]=1
+    [stable]=1
+)
+
 declare -A debian=(
-    #[stable]='stretch'
+    [mainline]='trixie'
+    [stable]='trixie'
 )
 
-defaultalpine='3.13'
 declare -A alpine=(
-#    [stable]='3.11'
+    [mainline]='3.24'
+    [stable]='3.24'
 )
 
 # When we bump njs version in a stable release we don't move the tag in the
-# mercurial repo.  This setting allows us to specify a revision to check out
-# when building alpine packages on architectures not supported by nginx.org
-defaultrev='${NGINX_VERSION}-${PKG_RELEASE}'
+# pkg-oss repo.  This setting allows us to specify a revision to check out
+# when building packages on architectures not supported by nginx.org
+# When doing an nginx release, it's best to use tags:
+#     [mainline]='${NGINX_VERSION}-${PKG_RELEASE}'
+#     [stable]='${NGINX_VERSION}-${PKG_RELEASE}'
+# Remember to update pkgosschecksum when changing this.
 declare -A rev=(
-    #[stable]='-r 500'
+    [mainline]='${NGINX_VERSION}-${PKG_RELEASE}'
+    [stable]='${NGINX_VERSION}-${PKG_RELEASE}'
+)
+
+# Holds SHA512 checksum for the pkg-oss tarball produced by source code
+# revision/tag in the previous block
+# Used in builds for architectures not packaged by nginx.org
+declare -A pkgosschecksum=(
+    [mainline]='f7147a0886d037c75b36f0637a973beb07bf93ff34dea2c6d817f0272ae0d1814b5fa25aa8cc46dc7c57f91d5a7804f58dc1eac5813701ecd78654a88bcc563c'
+    [stable]='6f7cdf1c4f29b7a13fd3c0a75d74bd65431fb594256a21a04044145cd18e52d08d1a244fd8b3d7120b38c7a82145847ed9a0f9355af71962fe7f1d88a6658646'
 )
 
 get_packages() {
-    local distro="$1"; shift;
-    local branch="$1"; shift;
+    local distro="$1"
+    shift
+    local branch="$1"
+    shift
+    local bn=""
+    local otel=
     local perl=
     local r=
     local sep=
 
     case "$distro:$branch" in
-        alpine*:*)
-            r="r"
-            sep="."
-            ;;
-        debian*:*)
-            sep="+"
-         ;;
+    alpine*:*)
+        r="r"
+        sep="."
+        ;;
+    debian*:*)
+        sep="+"
+        ;;
     esac
 
     case "$distro" in
-        *-perl)
-            perl="nginx-module-perl"
-            ;;
+    *-perl)
+        perl="nginx-module-perl"
+        ;;
+    *-otel)
+        otel="nginx-module-otel"
+        bn="\n"
+        ;;
     esac
 
     echo -n ' \\\n'
-    for p in nginx nginx-module-xslt nginx-module-geoip nginx-module-image-filter $perl; do
-        echo -n '        '"$p"'=${NGINX_VERSION}-'"$r"'${PKG_RELEASE} \\\n'
-    done
-    for p in nginx-module-njs; do
-        echo -n '        '"$p"'=${NGINX_VERSION}'"$sep"'${NJS_VERSION}-'"$r"'${PKG_RELEASE} \\'
-    done
+    case "$distro" in
+    *-slim)
+        for p in nginx; do
+            echo -n '        '"$p"'=${NGINX_VERSION}-'"$r"'${PKG_RELEASE} \\'
+        done
+        ;;
+    *)
+        for p in nginx; do
+            echo -n '        '"$p"'=${NGINX_VERSION}-'"$r"'${PKG_RELEASE} \\\n'
+        done
+        for p in nginx-module-xslt nginx-module-geoip nginx-module-image-filter $perl; do
+            echo -n '        '"$p"'=${NGINX_VERSION}-'"$r"'${DYNPKG_RELEASE} \\\n'
+        done
+        for p in nginx-module-njs; do
+            echo -n '        '"$p"'=${NGINX_VERSION}'"$sep"'${NJS_VERSION}-'"$r"'${NJS_RELEASE} \\\n'
+        done
+        for p in nginx-module-acme; do
+            echo -n '        '"$p"'=${NGINX_VERSION}'"$sep"'${ACME_VERSION}-'"$r"'${PKG_RELEASE} \\'"$bn"
+        done
+        for p in $otel; do
+            echo -n '        '"$p"'=${NGINX_VERSION}'"$sep"'${OTEL_VERSION}-'"$r"'${PKG_RELEASE} \\'
+        done
+        ;;
+    esac
 }
 
 get_packagerepo() {
-    local distro="${1%-perl}"; shift;
-    local branch="$1"; shift;
+    local distro="$1"
+    shift
+    distro="${distro%-perl}"
+    distro="${distro%-otel}"
+    distro="${distro%-slim}"
+    local branch="$1"
+    shift
 
     [ "$branch" = "mainline" ] && branch="$branch/" || branch=""
 
@@ -84,17 +158,56 @@ get_packagerepo() {
 }
 
 get_packagever() {
-    local distro="${1%-perl}"; shift;
-    local branch="$1"; shift;
+    local distro="$1"
+    shift
+    distro="${distro%-perl}"
+    distro="${distro%-otel}"
+    distro="${distro%-slim}"
+    local branch="$1"
+    shift
+    local package="$1"
+    shift
     local suffix=
 
     [ "${distro}" = "debian" ] && suffix="~${debianver}"
 
-    echo ${pkg[$branch]:-$defaultpkg}${suffix}
+    case "${package}" in
+        "njs")
+            echo ${njspkg[$branch]}${suffix}
+            ;;
+        "dyn")
+            echo ${dynpkg[$branch]}${suffix}
+            ;;
+        *)
+            echo ${pkg[$branch]}${suffix}
+            ;;
+    esac
+}
+
+get_buildtarget() {
+    local distro="$1"
+    shift
+    case "$distro" in
+        alpine-slim)
+            echo base
+            ;;
+        alpine)
+            echo module-geoip module-image-filter module-njs module-xslt module-acme
+            ;;
+        debian)
+            echo base module-geoip module-image-filter module-njs module-xslt module-acme
+            ;;
+        *-perl)
+            echo module-perl
+            ;;
+        *-otel)
+            echo module-otel
+            ;;
+    esac
 }
 
 generated_warning() {
-    cat << __EOF__
+    cat <<__EOF__
 #
 # NOTE: THIS DOCKERFILE IS GENERATED VIA "update.sh"
 #
@@ -105,41 +218,61 @@ __EOF__
 
 for branch in "${branches[@]}"; do
     for variant in \
-        alpine{,-perl} \
-        debian{,-perl} \
-    ; do
-        echo "$branch: $variant"
+        alpine{,-perl,-otel,-slim} \
+        debian{,-perl,-otel}; do
+        echo "$branch: $variant dockerfiles"
         dir="$branch/$variant"
         variant="$(basename "$variant")"
 
         [ -d "$dir" ] || continue
 
-        template="Dockerfile-${variant%-perl}.template"
-        { generated_warning; cat "$template"; } > "$dir/Dockerfile"
+        template="Dockerfile-${variant}.template"
+        {
+            generated_warning
+            cat "$template"
+        } >"$dir/Dockerfile"
 
-        debianver="${debian[$branch]:-$defaultdebian}"
-        alpinever="${alpine[$branch]:-$defaultalpine}"
+        debianver="${debian[$branch]}"
+        alpinever="${alpine[$branch]}"
         nginxver="${nginx[$branch]}"
-        njsver="${njs[${branch}]:-$defaultnjs}"
-        pkgver="${pkg[${branch}]:-$defaultpkg}"
-        revver="${rev[${branch}]:-$defaultrev}"
+        njsver="${njs[${branch}]}"
+        otelver="${otel[${branch}]}"
+        acmever="${acme[${branch}]}"
+        revver="${rev[${branch}]}"
+        pkgosschecksumver="${pkgosschecksum[${branch}]}"
 
         packagerepo=$(get_packagerepo "$variant" "$branch")
         packages=$(get_packages "$variant" "$branch")
-        packagever=$(get_packagever "$variant" "$branch")
+        packagever=$(get_packagever "$variant" "$branch" "any")
+        njspkgver=$(get_packagever "$variant" "$branch" "njs")
+        dynpkgver=$(get_packagever "$variant" "$branch" "dyn")
+        buildtarget=$(get_buildtarget "$variant")
 
-        sed -i \
+        sed -i.bak \
             -e 's,%%ALPINE_VERSION%%,'"$alpinever"',' \
             -e 's,%%DEBIAN_VERSION%%,'"$debianver"',' \
+            -e 's,%%DYNPKG_RELEASE%%,'"$dynpkgver"',' \
             -e 's,%%NGINX_VERSION%%,'"$nginxver"',' \
             -e 's,%%NJS_VERSION%%,'"$njsver"',' \
+            -e 's,%%NJS_RELEASE%%,'"$njspkgver"',' \
+            -e 's,%%OTEL_VERSION%%,'"$otelver"',' \
+            -e 's,%%ACME_VERSION%%,'"$acmever"',' \
             -e 's,%%PKG_RELEASE%%,'"$packagever"',' \
             -e 's,%%PACKAGES%%,'"$packages"',' \
             -e 's,%%PACKAGEREPO%%,'"$packagerepo"',' \
             -e 's,%%REVISION%%,'"$revver"',' \
+            -e 's,%%PKGOSSCHECKSUM%%,'"$pkgosschecksumver"',' \
+            -e 's,%%BUILDTARGET%%,'"$buildtarget"',' \
             "$dir/Dockerfile"
 
-        cp -a entrypoint/*.sh "$dir/"
+    done
 
+    for variant in \
+        alpine-slim \
+        debian; do \
+        echo "$branch: $variant entrypoint scripts"
+        dir="$branch/$variant"
+        cp -a entrypoint/*.sh "$dir/"
+        cp -a entrypoint/*.envsh "$dir/"
     done
 done
